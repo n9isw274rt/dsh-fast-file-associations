@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Fast file associations",
+    "description": "Serves the \"Open with\" application list from a warm helper process, replacing the per-request PowerShell start and C# compilation with a memory lookup.",
+    "detail": "doc/DETAIL.md"
+  }
+}

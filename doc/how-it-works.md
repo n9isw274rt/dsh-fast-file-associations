@@ -1,0 +1,95 @@
+# 原理、数据与取舍
+
+## 1. 上游为什么慢
+
+DSH 的「打开方式」在 Windows 上走这条链（包名与函数名取自 0.2.2 的发布包）：
+
+```
+浏览器  sidebar.right.tab.document.actions → FileOpenTarget → useFileApplications
+          └─ remote.session.workspacePathApplications
+宿主    SessionController.workspacePathApplications
+          └─ nativeFileApplications → queryFileApplications → windowsFileApplications
+              └─ mkdtemp + 写 associations.ps1 + execFile("powershell.exe", [-STA, -File …])
+Windows SHAssocEnumHandlers → 逐个 SHDefExtractIcon → PNG → base64 → JSON
+```
+
+`windowsFileApplications` 每次都会做完整四件事：建临时目录、写 8 KB 脚本、起 PowerShell、在脚本里 `Add-Type`（现场拉起 `csc.exe` 编译 C#），然后进程退出。脚本内容与文件路径无关，C# 源码每次都是同一份。
+
+在本机（Windows 10 19045 / PowerShell 5.1 / 有杀软实时扫描）拆开看：
+
+| 阶段 | 耗时 |
+|---|---|
+| PowerShell 冷启动（`-Command exit 0`） | 2.33–2.52 s |
+| `Add-Type` 现场编译 C#（另起 `csc.exe`） | 0.67–0.76 s |
+| `SHAssocEnumHandlers` + 23 个图标 + JSON | 0.17–0.19 s |
+| 单次完整调用 | 3.72–4.16 s（冷态 5.8 s） |
+| 6 个不同扩展名并发 | 18.6 s 墙钟 / 41.3 s CPU / 同时 4 个 `csc.exe` |
+| 单次返回体 | 56.6 KB，其中图标 52.7 KB（93%） |
+
+也就是说 **96% 的成本与「哪个文件、哪种类型」无关**，纯属每个请求重付一遍。
+
+## 2. 接管点
+
+插件只在宿主侧包一个方法（`inject: ['sessionController']`），不动 UI、不动 RPC 协议、不动 `cordis.patch.yml` 里其它行：
+
+```js
+const original = controller.workspacePathApplications
+Object.defineProperty(controller, 'workspacePathApplications', { configurable: true, writable: true, value: wrapped })
+```
+
+为什么能这么包：`SessionController` 的 `workspacePathApplications` 是**原型方法**，在实例上 `defineProperty` 一个同名自有属性即可遮蔽；`restore()` 用 `Reflect.deleteProperty` 删掉自有属性，原型方法原样回归，不留痕迹。这也让插件在 HMR 重载时能先撤销上一代包装再重装。
+
+`openWorkspacePath` 同理，但**只在请求里带了 `application`（用户明确选择某个程序）时才接管**。默认打开（双击语义）不接管：Windows 自己通过 Explorer 解析，接管反而有启动两次的风险。
+
+## 3. 常驻助手
+
+`helper.ps1` 在宿主启动 1.2 秒后（空闲时）由插件拉起，`Add-Type` 只执行一次，然后进入「一行请求 / 一行回答」的循环：
+
+| 命令 | 含义 |
+|---|---|
+| `L .xlsx` | 列出一个扩展名的全部处理器（含图标） |
+| `R .xlsx` | 作废该扩展名缓存后重建（TTL 到期时用） |
+| `O <b64 path> <b64 app>` | 用指定处理器打开文件（`IHandler.Invoke` + Shell 生命周期守护） |
+| `S` / `C` | 统计 / 清空 |
+
+C# 侧有两级缓存：`ByExtension`（答案）与 `IconById` / `NameById`（按应用 id）。图标只跟应用有关，所以 `.docx` 复用了 `.xlsx` 已经提取过的 Office 图标——这就是为什么第二个类型的首次查询只要 50 ms 左右，而不是再花 200 ms。
+
+编排层（`index.js`）再加两层：宿主内存 Map（按扩展名，10 分钟 TTL）与 `inflight` 合并（同一类型并发只发一次请求）。客户端自己的 `answers` 快照也存在，因此**同类型第二次点击连 RPC 都不会发**。
+
+## 4. 实测（本机）
+
+| 场景 | 官方实现 | 插件 |
+|---|---|---|
+| 某类型首次（23 个应用，含图标） | 3.7–4.2 s | 167–240 ms |
+| 同类型再次（宿主 Map 命中） | 3.7–4.2 s | 0.02–0.04 ms |
+| 助手进程内单次查询 | — | 0.6–1.0 ms |
+| 用指定应用打开 | 约 4 s | 约 205 ms |
+| 无扩展名的文件 | 约 4 s | 0.01 ms（直接返回空） |
+| 宿主启动一次性成本 | 0 | 后台 3–4 s，不阻塞界面 |
+
+## 5. 回退契约（永远不会更差）
+
+以下任一情况，这一次调用原样交给 `original.call(controller, …)`，行为、错误码、语义全部由 DSH 自己决定：
+
+- 助手还没就绪（宿主刚启动的头几秒）、已崩溃、在 30 秒重启冷却期内；
+- 请求超时（5 秒）、stdin 不可写、助手返回非法 JSON 或字段不合规；
+- 请求被 `signal` 取消；
+- 路径没有扩展名（直接返回 `[]`，这是唯一不委派的短路，语义与「没有任何关联程序」一致）；
+- 显式打开时，用户选的 id 不在本次报告的列表里（先重新校验，再委派）。
+
+`dispose()` 会撤销两个方法包装并结束助手进程；助手在 stdin 收到 EOF（宿主异常退出）时也会自己结束，不留孤儿。
+
+## 6. 安全边界
+
+- 只读：调用 `SHAssocEnumHandlers` / `AssocQueryString` / `SHDefExtractIcon`，不写注册表、不改默认关联。
+- 不联网，不访问文件内容（只用路径的扩展名，以及打开时由 Shell 提供的 `IDataObject`）。
+- 启动动作只接受**本次会话里刚从 Shell 读到的 id**，不信任任意传入值（由 `apps.some(...)` 校验后才执行）。
+- 用户明确选择的应用通过 `IHandler.Invoke` 启动，与 DSH 原生路径完全同一条 Shell 通道（打包应用、DDE、命令模板都一致）。
+
+## 7. 已知限制与未验证项
+
+- 仅 Windows。其他平台助手无法启动，全部走回退。
+- 新装/卸载某个关联程序后，最多 10 分钟（TTL）或重启宿主才反映。
+- 助手常驻约 60 MB 工作集。
+- **未实测**：真实点击时 WebSocket/RPC 那一跳的耗时。Web GUI 有 token 认证，自动化驱动该 Electron 窗口受限；宿主方法侧的数字是实测的，端到端按「1 ms 数据 + 数 ms 传输」估算为个位数毫秒量级。
+- 返回体仍是 56 KB / 93% 图标。若继续优化，方向是元数据先行、图标按 app id 懒取（客户端已有按 id 复用的 Map）。

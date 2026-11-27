@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "打开方式加速",
+    "description": "「打开方式」的应用列表改由常驻助手进程直接从内存返回，不再每次请求都启动 PowerShell 并重新编译 C#。",
+    "detail": "doc/DETAIL.md"
+  }
+}
