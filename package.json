@@ -26,6 +26,14 @@
     "file-associations",
     "open-with"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/n9isw274rt/dsh-fast-file-associations.git"
+  },
+  "homepage": "https://github.com/n9isw274rt/dsh-fast-file-associations#readme",
+  "bugs": {
+    "url": "https://github.com/n9isw274rt/dsh-fast-file-associations/issues"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
