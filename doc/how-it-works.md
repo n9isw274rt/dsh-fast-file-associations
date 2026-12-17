@@ -2,12 +2,12 @@
 
 ## 1. 上游为什么慢
 
-DSH 的「打开方式」在 Windows 上走这条链（包名与函数名取自 0.2.2 的发布包）：
+DSH 的「打开方式」在 Windows 上走这条链（0.3 的 `desktopFiles` 服务；0.2 把同样两个方法挂在 `sessionController` 上）：
 
 ```
 浏览器  sidebar.right.tab.document.actions → FileOpenTarget → useFileApplications
-          └─ remote.session.workspacePathApplications
-宿主    SessionController.workspacePathApplications
+          └─ remote.desktopFiles.applications
+宿主    DesktopFiles.applications（0.3）/ SessionController.workspacePathApplications（0.2）
           └─ nativeFileApplications → queryFileApplications → windowsFileApplications
               └─ mkdtemp + 写 associations.ps1 + execFile("powershell.exe", [-STA, -File …])
 Windows SHAssocEnumHandlers → 逐个 SHDefExtractIcon → PNG → base64 → JSON
@@ -30,16 +30,16 @@ Windows SHAssocEnumHandlers → 逐个 SHDefExtractIcon → PNG → base64 → J
 
 ## 2. 接管点
 
-插件只在宿主侧包一个方法（`inject: ['sessionController']`），不动 UI、不动 RPC 协议、不动 `cordis.patch.yml` 里其它行：
+插件只在宿主侧包方法，不动 UI、不动 RPC 协议、不动 `cordis.patch.yml` 里其它行。0.3 包的是 `desktopFiles.applications` / `desktopFiles.open`；旧版则包 `sessionController` 上的同名能力：
 
 ```js
-const original = controller.workspacePathApplications
-Object.defineProperty(controller, 'workspacePathApplications', { configurable: true, writable: true, value: wrapped })
+const original = controller.applications
+Object.defineProperty(controller, 'applications', { configurable: true, writable: true, value: wrapped })
 ```
 
-为什么能这么包：`SessionController` 的 `workspacePathApplications` 是**原型方法**，在实例上 `defineProperty` 一个同名自有属性即可遮蔽；`restore()` 用 `Reflect.deleteProperty` 删掉自有属性，原型方法原样回归，不留痕迹。这也让插件在 HMR 重载时能先撤销上一代包装再重装。
+为什么能这么包：`applications` 是服务原型上的方法，在实例上 `defineProperty` 一个同名自有属性即可遮蔽；`restore()` 用 `Reflect.deleteProperty` 删掉自有属性，原型方法原样回归，不留痕迹。插件通过 `ctx.inject(['desktopFiles'], ...)` 等可选注入挂载，所以没有该服务的旧版本会自动落到 `sessionController` 分支。这也让插件在 HMR 重载时能先撤销上一代包装再重装。
 
-`openWorkspacePath` 同理，但**只在请求里带了 `application`（用户明确选择某个程序）时才接管**。默认打开（双击语义）不接管：Windows 自己通过 Explorer 解析，接管反而有启动两次的风险。
+`open` 同理，但**只在请求里带了 `application`（用户明确选择某个程序）时才接管**，且成功时返回 0.3 契约的 `{ opened: true }`。默认打开（双击语义）不接管：Windows 自己通过 Explorer 解析，接管反而有启动两次的风险。
 
 ## 3. 常驻助手
 
@@ -54,7 +54,7 @@ Object.defineProperty(controller, 'workspacePathApplications', { configurable: t
 
 C# 侧有两级缓存：`ByExtension`（答案）与 `IconById` / `NameById`（按应用 id）。图标只跟应用有关，所以 `.docx` 复用了 `.xlsx` 已经提取过的 Office 图标——这就是为什么第二个类型的首次查询只要 50 ms 左右，而不是再花 200 ms。
 
-编排层（`index.js`）再加两层：宿主内存 Map（按扩展名，10 分钟 TTL）与 `inflight` 合并（同一类型并发只发一次请求）。客户端自己的 `answers` 快照也存在，因此**同类型第二次点击连 RPC 都不会发**。
+编排层（`index.js`）再加两层：宿主内存 Map（按扩展名，10 分钟 TTL）与 `inflight` 合并（同一类型并发只发一次请求）。客户端自己的 `answers` 快照也存在，因此**同类型第二次点击连 RPC 都不会发**。计数与延迟也只保存在内存里，不写任何日志文件；只有设置页打开时才会通过 `GET /fast-file-associations/status` 读取快照。
 
 ## 4. 实测（本机）
 
@@ -93,3 +93,9 @@ C# 侧有两级缓存：`ByExtension`（答案）与 `IconById` / `NameById`（�
 - 助手常驻约 60 MB 工作集。
 - **未实测**：真实点击时 WebSocket/RPC 那一跳的耗时。Web GUI 有 token 认证，自动化驱动该 Electron 窗口受限；宿主方法侧的数字是实测的，端到端按「1 ms 数据 + 数 ms 传输」估算为个位数毫秒量级。
 - 返回体仍是 56 KB / 93% 图标。若继续优化，方向是元数据先行、图标按 app id 懒取（客户端已有按 id 复用的 Map）。
+
+## 8. 设置页与状态路由
+
+客户端插件只注册一个 `settings.section`（id `fast-file-associations`，顺序 200，标签「打开方式加速」）。组件挂载后每 2 秒请求一次只读的 `GET /fast-file-associations/status`（`auth: 'required'`，并检查 `peer.principal.kind === 'owner'`），页面隐藏或卸载时停止轮询。路由处理器同步读取内存计数，活跃助手存在时追加一次 `S` 命令取得缓存数量，无磁盘写入。
+
+客户端只依赖 `react` 与框架的 `slots`/`locale` 服务，不 import 其它 DSH 客户端包；样式只用 `--dsw-alias-*` / `--dsw-radius-*` 主题变量。

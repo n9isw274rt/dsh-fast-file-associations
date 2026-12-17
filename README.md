@@ -4,6 +4,8 @@
 
 装完之后你什么都不用做：原来那个「打开」按钮和菜单照旧，只是变快了。
 
+支持 DSH 0.3（当前 0.3.0-rc.3 已验证）并兼容 0.2.2 及以上；在 DSH 0.3 的设置里还能看到实时的运行状态面板。
+
 | 操作 | 装之前 | 装之后 |
 |---|---|---|
 | 点开「打开方式」菜单 | 等 3.7–4.2 秒，图标一个个蹦出来 | 几乎立刻 |
@@ -32,6 +34,8 @@ DSH 每次要显示这个菜单，都会**现场启动一个 PowerShell 进程�
 4. **重启 DSH**，让它加载新插件。
 5. **确认装上了**：插件列表里会出现 **「打开方式加速」**，并且是启用状态。
 
+> 升级到 DSH 0.3 后如果它显示为停用，重新启用一次并重启 DSH 即可。
+
 > 不需要安装 Python、Node、Visual Studio 或任何编译工具。插件用的是 Windows 自带的 PowerShell 5.1。
 
 ---
@@ -39,9 +43,11 @@ DSH 每次要显示这个菜单，都会**现场启动一个 PowerShell 进程�
 ## 怎么确认它真的生效了
 
 - 随便点一个文件的「打开方式」：第一次可能有一瞬间的加载（0.05–0.25 秒），第二次开始是瞬时。
-- 想看数字：插件目录下会生成 `metrics.jsonl`，每查一次追加一行，例如
-  `{"event":"query","associationClass":".xlsx","applications":23,"ms":0.031}`
-  这个文件可以随时删除，不影响使用。
+- 想看状态：打开 **设置 → 打开方式加速**，可以看到运行模式、助手进程、缓存数量和查询耗时；统计只在内存里，不写磁盘，离开页面后停止刷新。
+
+### 想在朋友面前复现「官方有多慢」？
+
+`demo/` 里有一套可重复的压测演示，可以把官方实现同时拉起的 `associations.ps1` 进程数打到 24 甚至更高。给新会话的提示词见 [demo/PROMPT.md](demo/PROMPT.md)，命令见 [demo/README.md](demo/README.md)。
 
 ---
 
@@ -54,7 +60,7 @@ DSH 每次要显示这个菜单，都会**现场启动一个 PowerShell 进程�
 ## 系统要求
 
 - Windows 10 / 11
-- DeepSeek Harness 0.2.2 及以上
+- DeepSeek Harness 0.2.2 及以上（0.3 推荐，适配了新的 `desktopFiles` 服务）
 - 不需要额外运行时
 
 非 Windows 系统上插件会自己失效（所有查询原样交回 DSH），不会报错也不会影响使用。
@@ -89,14 +95,17 @@ DSH 每次要显示这个菜单，都会**现场启动一个 PowerShell 进程�
 - [doc/how-it-works.md](doc/how-it-works.md) — 调用链、缓存策略、实测数据与设计取舍
 - [doc/troubleshooting.md](doc/troubleshooting.md) — 装了没效果怎么排查
 - [doc/development.md](doc/development.md) — 改代码、跑自测脚本
+- [demo/README.md](demo/README.md) — 压测演示与 `associations.ps1` 进程监控
 
 ---
 
 ## English
 
-A DeepSeek Harness plugin for Windows. DSH spawns PowerShell and compiles C# on every "Open with" query (~4 s). This plugin keeps that reader compiled in a warm helper process, caches one answer per extension and one icon per application, and answers the existing Host method from memory: 0.02–0.04 ms for a cached type, 0.05–0.25 s the first time a type is seen. Every failure falls back to the built-in implementation.
+A DeepSeek Harness plugin for Windows. DSH spawns PowerShell and compiles C# on every "Open with" query (~4 s). This plugin keeps that reader compiled in a warm helper process, caches one answer per extension and one icon per application, and answers the existing Host method from memory: 0.02–0.04 ms for a cached type, 0.05–0.25 s the first time a type is seen. DSH 0.3's `desktopFiles` service is supported (and the older `sessionController` methods are still wrapped). Every failure falls back to the built-in implementation.
 
-Install: download or clone this repository, then in DSH open **Plugins → Plugin manager → Add plugin → Local directory** and pick this folder. Restart DSH. Windows 10/11 and DSH 0.2.2+ required; no extra runtime.
+Install: download or clone this repository, then in DSH open **Plugins → Plugin manager → Add plugin → Local directory** and pick this folder. Restart DSH. Windows 10/11 and DSH 0.2.2+ required; no extra runtime. After enabling, **Settings → Fast file associations** shows live helper/cache/query status.
+
+The `demo/` folder adds a reproducible stress demo and new-session prompt that calls the official reader concurrently and reports the peak number of `associations.ps1` processes.
 
 ## License
 

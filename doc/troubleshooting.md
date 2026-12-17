@@ -2,20 +2,24 @@
 
 ## 装了但没感觉变快
 
-1. **确认插件是启用状态**：插件管理里找到「打开方式加速」，应显示已启用。刚装完需要重启 DSH 才会加载。
-2. **确认查询真的发生了**：打开一次「打开方式」菜单，然后看插件目录下有没有 `metrics.jsonl`，里面应出现
-   `{"event":"query","associationClass":".xlsx",...,"ms":0.03}`。
-   - 没有这个文件 = 菜单没有触发查询（可能你点的是「显示文件位置」或默认打开）。
-   - 有文件但 `ms` 是几百毫秒 = 命中了首次查询（正常），再点一次同一个类型应降到 0.0x。
-3. **看宿主启动后第一次查询是否发生在助手就绪前**：宿主启动 1.2 秒后开始编译助手，约 3–4 秒完成。这期间的查询会走官方实现（约 4 秒），之后就快了。等几秒再试。
+1. **确认插件是启用状态**：DSH 0.3 升级后，插件可能被保留为停用；到插件管理里重新启用并重启 DSH。启用后调试宿主进程应能看到一个 `powershell.exe ... -File <插件目录>\helper.ps1`。
+2. **打开状态面板**：**设置 → 打开方式加速**。正常应显示「已激活」，工作模式含 `desktopFiles（DSH 0.3）`，助手进程为「就绪」并带 PID。
+3. **看计数变化**：点一次文件的「打开方式」后，面板里的「查询总数」「内存命中 / 查询助手」应增加，最近查询耗时应在毫秒级。面板每 2 秒刷新，离开页面即停止。
+4. **启动头几秒**：宿主启动约 1.2 秒后开始一次性编译助手（约 3–4 秒）。在这期间的请求会走官方实现（约 4 秒），之后才快。
 
-## 变慢了 / 首次特别慢
+## 面板里助手状态不对
 
-首次查询某个文件类型需要向 Windows 枚举并取图标（0.05–0.25 秒），这是系统开销，不是插件引入的。换一个没用过的类型时也会出现一次。
+- **尚未启动 / 启动中**：等几秒；首次需要 `Add-Type` 编译。仍不动就重启 DSH。
+- **重启冷却中**：助手崩溃或超时后 30 秒内不再拉起，期间全部走官方实现（功能不受影响）。最近错误会显示在面板底部。
+- **已停止 / 启动失败**：通常是 `powershell.exe` 被策略禁用/被杀软拦截。可在插件目录手动验证：
 
-## 助手进程相关
+```powershell
+powershell.exe -NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -File .\helper.ps1
+```
 
-查有没有助手在跑（PowerShell）：
+正常会立刻打印 `{"ready":true}` 并等待 stdin。按 Ctrl+C 结束。
+
+## 查助手进程
 
 ```powershell
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
@@ -23,30 +27,28 @@ Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
   Select-Object ProcessId, CreationDate, CommandLine
 ```
 
-- **没有进程**：可能还没到预热时间，或启动失败。重启 DSH 再看；仍然没有就检查 DSH 宿主日志里有没有插件报错。
-- **有多个进程**：每个 DSH 宿主实例各一个，正常。DSH 退出后仍在的话可以手动结束。
-- **杀不掉 / 一直重生**：插件在 30 秒冷却后会尝试重启，连续失败则永久回退到官方实现（功能不受影响）。
+多个 DSH 宿主实例各有一个助手，正常；DSH 正常退出后助手应随之结束。
 
-## 助手启动失败
+## 面板无法读取状态
 
-`helper.ps1` 依赖 Windows 自带的 PowerShell 5.1（`powershell.exe`）。如果系统里 PowerShell 被策略禁用（`-ExecutionPolicy Bypass` 也不允许）或被杀软拦截，助手起不来，插件全量回退——功能正常，只是慢。
+面板走 `GET /fast-file-associations/status`，需要 owner 认证。若显示读取失败，可检查：
 
-验证方法（在插件目录下）：
-
-```powershell
-powershell.exe -NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -File .\helper.ps1
-```
-
-正常会立刻打印 `{"ready":true}` 并停在那里等待 stdin。按 Ctrl+C 结束。
+- 是否从 DSH 的桌面窗口/已认证浏览器打开；
+- 插件是否已启用（状态路由属于宿主插件）；
+- 重启 DSH 后重试。
 
 ## 想彻底清除
 
 1. 插件管理里移除「打开方式加速」，重启 DSH；
-2. 删除插件目录（`metrics.jsonl` 可以随时单独删，不影响功能）；
+2. 删除插件目录（旧版留下的 `metrics.jsonl` 也可以直接删，现在插件不再写它）；
 3. 确认没有残留的 `helper.ps1` 进程。
+
+## 复现官方慢路径做对比
+
+见 [../demo/README.md](../demo/README.md)：`run-stress.ps1 -Count 24` 会直接调用官方 `nativeFileApplications` 并报告同时运行的 `associations.ps1` 峰值。
 
 ## 提交问题时请附上
 
 - Windows 版本、DSH 版本；
-- `metrics.jsonl` 最后 20 行；
+- 设置页面板截图或有问题的状态字段；
 - 助手进程是否在跑（上面的命令输出）。

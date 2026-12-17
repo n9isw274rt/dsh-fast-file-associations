@@ -1,7 +1,7 @@
 /**
  * Loads the plugin exactly as the Host does (same module, same apply signature)
- * against a stub Session controller, then drives the wrapped method the way the
- * Remote layer would.
+ * against a stub 0.3 desktopFiles service, then drives the wrapped methods and
+ * the status route the way the browser would.
  *
  * Run: node dev/harness.mjs
  */
@@ -9,25 +9,50 @@ const entry = new URL('../index.js', import.meta.url).href
 const plugin = await import(entry)
 
 const calls = []
-const controller = {
-  async workspacePathApplications(request) {
+const routes = new Map()
+const desktopFiles = {
+  async applications(request) {
     calls.push(request.path)
     throw new Error('BUILTIN_PATH_HIT')
   },
+  async open(request) {
+    calls.push(request.path)
+    throw new Error('BUILTIN_OPEN_HIT')
+  },
+}
+const webServer = {
+  register(route) {
+    routes.set(route.path, route)
+    return () => routes.delete(route.path)
+  },
 }
 const disposers = []
-const ctx = {
-  sessionController: controller,
+const services = { desktopFiles, webServer }
+const makeScope = () => ({
+  ...services,
   effect(factory) {
-    disposers.push(factory())
+    const dispose = factory()
+    if (typeof dispose === 'function') disposers.push(dispose)
+    return dispose
+  },
+})
+const ctx = {
+  ...services,
+  ...makeScope(),
+  inject(deps, callback) {
+    if (!deps.every((dep) => services[dep] !== undefined)) return undefined
+    const scope = makeScope()
+    callback(scope)
+    return scope
   },
 }
 
 console.log('plugin exports:', Object.keys(plugin).join(', '))
 plugin.apply(ctx)
-console.log('wrapped own property:', Object.hasOwn(controller, 'workspacePathApplications'))
+console.log('wrapped applications/ open:', Object.hasOwn(desktopFiles, 'applications'), Object.hasOwn(desktopFiles, 'open'))
+console.log('status route:', [...routes.keys()].join(', '))
 
-const wrapped = controller.workspacePathApplications
+const wrapped = desktopFiles.applications
 const time = async (label, path) => {
   const started = performance.now()
   const apps = await wrapped({ path }, new AbortController().signal)
@@ -53,6 +78,24 @@ console.log('result shape valid:', shapes)
 console.log('built-in path calls:', calls.length)
 if (calls.length !== 0) throw new Error('the built-in path was used while the helper was healthy')
 
+const route = routes.get('/fast-file-associations/status')
+if (!route) throw new Error('status route was not registered')
+const response = { statusCode: 0, headers: {}, body: '' }
+await route.handler(
+  { method: 'GET', url: '/fast-file-associations/status' },
+  {
+    set statusCode(v) { response.statusCode = v },
+    get statusCode() { return response.statusCode },
+    setHeader(k, v) { response.headers[k] = v },
+    end(body = '') { response.body = body },
+  },
+  { principal: { kind: 'owner' } },
+)
+const status = JSON.parse(response.body)
+console.log('status route status:', response.statusCode, '| active:', status.active, '| modes:', status.modes.join(','))
+console.log('status helper:', status.helper.state, '| counters:', JSON.stringify(status.counters))
+console.log('status cache:', JSON.stringify(status.cache), '| latency last/avg:', status.latency.lastMs, status.latency.avgMs)
+
 for (const dispose of disposers) dispose()
-console.log('own property after dispose:', Object.hasOwn(controller, 'workspacePathApplications'))
+console.log('own properties after dispose:', Object.hasOwn(desktopFiles, 'applications'), Object.hasOwn(desktopFiles, 'open'))
 process.exit(0)
