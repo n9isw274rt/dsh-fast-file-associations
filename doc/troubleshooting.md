@@ -45,7 +45,7 @@ Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
 
 ## 复现官方慢路径做对比
 
-见 [../demo/README.md](../demo/README.md)：`run-stress.ps1 -Count 24` 会直接调用官方 `nativeFileApplications` 并报告同时运行的 `associations.ps1` 峰值。
+见 [../demo/README.md](../demo/README.md) 与 [../demo/PROMPT.md](../demo/PROMPT.md)：在新会话中粘贴提示词，助手会创建并展示 24 个交付文件；立即点击「全部 24 个文件」展开卡片，即可观察到 `associations.ps1` PowerShell 进程激增。测试官方实现前请先停用本插件。
 
 ## 提交问题时请附上
 

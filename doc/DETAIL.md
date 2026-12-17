@@ -42,8 +42,7 @@ DSH 在 Windows 上查询「打开方式」列表时，每收到一次请求都�
 
 ## 复现官方问题
 
-仓库 `demo/` 提供可重复的压测脚本和新会话提示词：它直接并发调用官方
-`nativeFileApplications`，统计同时运行的 `associations.ps1` 进程峰值，不会影响插件的快路径。
+`demo/PROMPT.md` 中的提示词可直接粘贴到新的 DSH 会话：助手创建 24 个空文件并通过 `present` 工具登记为交付文件，回复中出现交付卡片。点击「全部 24 个文件」展开时，折叠的卡片同时挂载并各自调用 `desktopFiles.applications`；官方 Windows 实现因而并发启动多个 `associations.ps1` 进程。若已启用本插件，请先停用后再进行官方基线对比。
 
 ## 限制
 

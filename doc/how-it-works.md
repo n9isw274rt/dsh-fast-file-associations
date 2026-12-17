@@ -99,3 +99,7 @@ C# 侧有两级缓存：`ByExtension`（答案）与 `IconById` / `NameById`（�
 客户端插件只注册一个 `settings.section`（id `fast-file-associations`，顺序 200，标签「打开方式加速」）。组件挂载后每 2 秒请求一次只读的 `GET /fast-file-associations/status`（`auth: 'required'`，并检查 `peer.principal.kind === 'owner'`），页面隐藏或卸载时停止轮询。路由处理器同步读取内存计数，活跃助手存在时追加一次 `S` 命令取得缓存数量，无磁盘写入。
 
 客户端只依赖 `react` 与框架的 `slots`/`locale` 服务，不 import 其它 DSH 客户端包；样式只用 `--dsw-alias-*` / `--dsw-radius-*` 主题变量。
+
+## 9. 提示词压测的触发路径
+
+DSH 的交付文件区域（`dsh-client-ui-deliverables`）会把一个回合内通过 `present` 登记的文件显示为卡片；超过 4 个时只先显示前 4 个，其余折叠在「全部 N 个文件」按钮后。点击展开后，剩余卡片同时挂载。每张卡片承载 `deliverables.file.actions` 的 `FileRouteAction`；其 `useFileApplications(actionUrl, queryRoute, available)` 在首个子订阅时发起 GET 查询，宿主随后调用 `desktopFiles.applications`。官方 Windows 实现每次查询都会创建并执行一个 `associations.ps1`，因此展开 24 个文件卡片会在短时间内产生约 20 个新的 PowerShell 进程（前 4 个在回合结束卡片首次出现时已先触发）。`demo/PROMPT.md` 即利用这一界面行为，无需脚本即可在新会话中复现。

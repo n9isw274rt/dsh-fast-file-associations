@@ -54,16 +54,17 @@ DSH 原生实现在每次需要显示「打开方式」列表时，都会执行�
 
 ## 复现官方性能问题
 
-`demo/` 目录提供可重复的压力演示，用于展示 DSH 原生实现每次请求启动一个 `associations.ps1` 进程的情况：
+[demo/PROMPT.md](demo/PROMPT.md) 提供了一段可直接粘贴到新的 DSH 会话的提示词，无需安装脚本或执行命令行。提示词要求助手在当前工作目录的 `open-with-demo` 文件夹中创建 24 个不同扩展名的空文件，调用 `present` 工具将它们全部登记为交付文件，并在回复中以行内代码逐个引用这些文件名。
 
-- 在仓库根目录（本机为 `D:\Project\dsh-fast-assoc`）下执行：
+验证步骤如下：
 
-  ```powershell
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\demo\run-stress.ps1 -Count 24
-  ```
+1. 打开任务管理器的「详细信息」页，准备观察 `powershell.exe` 进程数量。
+2. 新建 DSH 会话（标准模式），将 [demo/PROMPT.md](demo/PROMPT.md) 中的提示词完整粘贴并发送。
+3. 助手回复完成后，立即点击交付文件区域下方的 **「全部 24 个文件」** 按钮。
+4. 展开时，折叠的后 20 张文件卡片会同时挂载并各自触发一次 `desktopFiles.applications` 查询；加上回复出现时已先触发查询的前 4 张卡片，短时间内可观察到约 20–24 个 PowerShell 进程执行 `associations.ps1`。若展开较晚，前 4 个查询可能已经结束，峰值约为 20 个。
+5. 回复中的文件名均为可点击的文件引用；逐个点击打开侧边栏预览，可观察来回查看文件时的重复查询。
 
-- 或使用 [demo/PROMPT.md](demo/PROMPT.md) 提供的新会话提示词，由新的 DSH 会话执行并汇总结果。
-- 脚本直接并发调用 DSH 官方模块中的 `nativeFileApplications`，不经过本插件，因此即使插件已启用也能复现原生慢路径。详细参数见 [demo/README.md](demo/README.md)。
+本演示用于观察 DSH 官方实现的行为。若已启用「打开方式加速」插件，请先在插件管理中停用它并重启 DSH。完整说明见 [demo/README.md](demo/README.md)。
 
 ## 卸载
 
@@ -112,7 +113,7 @@ dsh-fast-file-associations is a Windows plugin for DeepSeek Harness (DSH). DSH n
 
 Supported versions: Windows 10/11 and DSH 0.2.2 or later (DSH 0.3.0-rc.3 verified). Installation: download or clone this repository, then open **Plugins → Add plugin → Local directory** in DSH, select this folder, and restart DSH. After activation, **Settings → Fast file associations** displays live helper, cache and query status.
 
-The `demo/` directory contains a reproducible stress demo and a new-session prompt that concurrently invokes the official association reader and reports the peak number of `associations.ps1` processes.
+The `demo/PROMPT.md` file contains a prompt to paste directly into a new DSH session. The assistant creates 24 empty files with different extensions, registers them as deliverables through `present`, and references them inline. After the turn ends, clicking **All 24 files** expands the remaining cards; each card's native opening control invokes `desktopFiles.applications`, producing a burst of `associations.ps1` PowerShell processes on the official Windows implementation. Disable the plugin before running this comparison.
 
 ## 许可
 

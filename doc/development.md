@@ -12,7 +12,7 @@ locale/{en,zh}.json 插件页标题、描述、详情文档路径
 icon.svg            插件图标
 doc/                文档
 dev/                自测脚本（不随 bundle 加载）
-demo/               官方慢路径压测演示（不随 bundle 加载）
+demo/               直接粘贴的新会话压测提示词（不随 bundle 加载）
 ```
 
 ## 参数
@@ -92,7 +92,7 @@ status helper: ready | counters: {"queries":5,"hits":3,"misses":2,...}
 
 ## 压测演示
 
-`demo/` 提供的脚本直接调用安装在 `app.asar` 中的官方 `nativeFileApplications`（与 `desktopFiles.applications` 使用的同一个函数），用于展示每次请求拉起一个 `associations.ps1` 的严重程度，详见 [../demo/README.md](../demo/README.md) 与 [../demo/PROMPT.md](../demo/PROMPT.md)。
+`demo/PROMPT.md` 提供可直接粘贴到新会话的提示词，不依赖命令行脚本。提示词让助手在工作目录创建 24 个不同扩展名的空文件，并通过 `present` 工具登记为交付文件。DSH 的交付文件区域默认只显示前 4 个卡片，其余卡片在点击「全部 24 个文件」后同时挂载；每张卡片的 `deliverables.file.actions` 控件会调用 `desktopFiles.applications`，官方 Windows 实现因而并发启动多个 `associations.ps1` PowerShell 进程。详见 [../demo/README.md](../demo/README.md) 与 [../demo/PROMPT.md](../demo/PROMPT.md)。
 
 ## 发版检查表
 

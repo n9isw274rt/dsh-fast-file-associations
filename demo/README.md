@@ -1,54 +1,26 @@
-# 压测演示 / Stress demo
+# 压测演示：直接粘贴提示词
 
-这个目录用于复现 DSH 官方 Windows「打开方式」查询的性能问题：
+本目录不再需要命令行脚本。将 [PROMPT.md](PROMPT.md) 中的提示词直接粘贴到新的 DSH 会话，即可在对方的 Windows 环境中复现 DSH 官方「打开方式」查询反复启动 `associations.ps1` 的现象。
 
-- `stress.mjs`：并发调用 DSH 安装包内的官方 `nativeFileApplications`，每次调用都会创建临时 `associations.ps1` 并启动一个 `powershell.exe` 现场编译 C#；同时监控这些进程的数量。
-- `run-stress.ps1`：PowerShell 启动器，自动使用当前 `DSH_NODE_EXECUTABLE`（Electron 的 Node 模式）来加载 `app.asar` 内的官方模块。
-- `PROMPT.md`：可复制到新 DSH 会话里的提示词。
+## 操作步骤
 
-## 直接运行
+1. **准备观察窗口**（可选）：打开任务管理器 →「详细信息」，按名称查看 `powershell.exe` 进程数量。
+2. **新建会话**：在 DSH 中使用标准模式（或其他提供 `present` 工具的预设）新建一个会话。
+3. **粘贴提示词**：复制 [PROMPT.md](PROMPT.md) 中两道 `---` 之间的整段提示词并发送。
+4. **展开交付卡片**：助手完成后，回复末尾会出现「交付文件」区域。默认只显示前 4 个文件卡片，其余卡片折叠在 **「全部 24 个文件」**（英文界面为 **All 24 files**）按钮后面。请**立即**点击该按钮。
+5. **观察结果**：展开时会有 20 张新卡片同时挂载，每张卡片的打开控件都会调用一次 DSH 的 `desktopFiles.applications`；加上回复出现时已经先触发的前 4 个卡片查询，短时间内可观察到约 20–24 个 PowerShell 进程同时执行 `associations.ps1`。
 
-在 DSH 的 pwsh 工具里（或者任何设置了 `DSH_NODE_EXECUTABLE` 的 DSH 会话中）：
+提示词还会要求助手把 24 个文件名写成行内代码；DSH 会把这些引用渲染为可点击的文件链接。逐个点击文件名打开侧边栏预览，也可触发对应文件类型的再次查询。
 
-```powershell
-cd D:\Project\dsh-fast-assoc
-powershell -NoProfile -ExecutionPolicy Bypass -File .\demo\run-stress.ps1 -Count 24
-```
+## 为什么有效
 
-常用参数：
+- 根据 DSH 0.3 的交付文件界面逻辑，一个回合中登记的交付文件超过 4 个时，界面先折叠为前 4 个，按钮文案为 **「全部 N 个文件」**；点击展开会一次挂载其余全部卡片。
+- 每张交付文件卡片的 `deliverables.file.actions` 控件在挂载时会调用 `desktopFiles.applications` 查询关联程序；官方 Windows 实现对每次查询执行 `mkdtemp`、写入 `associations.ps1`、启动 `powershell.exe` 并 `Add-Type` 编译 C#。
+- 所以 24 个文件并不需要脚本：只要助手按提示词创建并 `present` 它们，界面展开时就会自然产生并发查询。前 4 个在回合结束时已经先开始，如果展开较慢，前 4 个已经结束，则峰值约 20 个；立即展开则可能达到 24 个。
 
-| 参数 | 默认 | 说明 |
-|---|---|---|
-| `-Count` | 24 | 同时发起的官方查询数（1–500） |
-| `-Path` | 临时 `demo.xlsx` | 用指定文件路径的扩展名；只读取扩展名，不打开文件 |
-| `-TimeoutSeconds` | 180 | 取消尚未返回调用的上限 |
+## 前提与注意事项
 
-也可以不经过 PowerShell：
-
-```powershell
-$env:ELECTRON_RUN_AS_NODE = '1'
-& $env:DSH_NODE_EXECUTABLE 'D:\Project\dsh-fast-assoc\demo\stress.mjs' --n 24
-```
-
-## 输出示例
-
-```
-DSH 0.3.0-rc.3  |  official nativeFileApplications  |  target: concurrent 24 calls
-...
-========== 压测结果 / STRESS RESULT ==========
-DSH 版本:              0.3.0-rc.3
-并发调用数:            24
-峰值 associations.ps1: 24 个进程同时运行
-观察到的不同进程 PID:  24
-墙钟耗时:              12.34 s
-成功返回:              24  |  失败/取消: 0
-==============================================
-```
-
-## 注意
-
-- 这是一项压力演示，不是日常操作；24 个 PowerShell + `csc.exe` 会明显占用 CPU 和内存。
-- 它直接调用官方导出函数，不经过插件包装，所以可以用于对比插件启停两种状态下的官方基线。
-- 结束后脚本会停止自己的监控进程并清理临时文件；如果有异常残留，用
-  `Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*associations.ps1*' }`
-  检查。
+- **面向 DSH 官方实现**。如果已启用 `dsh-fast-file-associations` /「打开方式加速」插件，请先在插件管理中停用并重启 DSH，否则这些查询会被插件接管，不会大量启动 PowerShell。
+- 需要会话具备 `present` 工具（DSH 标准模式默认提供）。若使用不具备该工具的预设，提示词中已给出退路：改用 `write` 工具创建文件并在回复中引用，逐个点击也能触发预览查询。
+- 脚本只创建 24 个空文件，不修改系统设置，不会启动任何应用程序。文件位于当前会话工作目录下的新建文件夹中，演示结束后可删除。
+- 同一文件类型无论重复多少次，官方路径都会重新查询；提示词使用 24 种不同扩展名，便于在状态页和文件列表中区分。
