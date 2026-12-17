@@ -45,7 +45,11 @@ Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
 
 ## 复现官方慢路径做对比
 
-见 [../demo/README.md](../demo/README.md) 与 [../demo/PROMPT.md](../demo/PROMPT.md)：在新会话中粘贴提示词，助手会创建并展示 24 个交付文件；立即点击「全部 24 个文件」展开卡片，即可观察到 `associations.ps1` PowerShell 进程激增。测试官方实现前请先停用本插件。
+见 [../demo/README.md](../demo/README.md) 与 [../demo/PROMPT.md](../demo/PROMPT.md)：在新会话中粘贴提示词，助手会创建并展示 24 个交付文件；展开「全部 24 个文件」，再反复点击「收起」和展开约 10 次，即可观察到 `associations.ps1` PowerShell 进程累积到 200 个以上。测试官方实现前请先停用本插件。
+
+## 某些扩展名始终未缓存 / 回退类型
+
+若状态页的「回退类型」列出少数扩展名（例如 `.html`、`.zip`、`.7z`），说明 `SHAssocEnumHandlers` 在该类型中枚举到了损坏的处理器条目（读取名称时返回 `HRESULT E_FAIL`）。插件的助手会跳过单个无法读取的处理器条目并保留其它可用程序，不会再让单个坏条目导致整类失败。
 
 ## 提交问题时请附上
 

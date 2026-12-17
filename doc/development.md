@@ -79,6 +79,7 @@ status helper: ready | counters: {"queries":5,"hits":3,"misses":2,...}
 - `helper`: state（ready/starting/cooldown/stopped/idle）、pid、uptimeMs、pending、extensions、icons、names、lastError
 - `cache`: hostClasses、maxClasses、ttlMs、inflight
 - `counters`: queries、hits、misses、fallbacks、errors、opens、openFallbacks
+- `fallbackClasses`: 按扩展名记录的回退次数与最近原因（设置页显示「回退类型」）
 - `latency`: lastMs、avgMs、samples、lastClass、lastAt、openLastMs、openAvgMs
 - `lastError`
 

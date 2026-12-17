@@ -1,6 +1,6 @@
 {
   "name": "dsh-fast-file-associations",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "type": "module",
   "description": "Answers file associations from a warm helper instead of spawning PowerShell for every request.",

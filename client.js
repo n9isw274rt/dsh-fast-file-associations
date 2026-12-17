@@ -42,6 +42,7 @@ window.__ModuleLoader__.load({
       hits: '内存命中',
       misses: '查询助手（未命中）',
       fallbacks: '回退到官方实现',
+      fallbackClasses: '回退类型',
       errors: '内部错误',
       opens: '指定应用打开',
       openFallbacks: '打开回退',
@@ -96,6 +97,7 @@ window.__ModuleLoader__.load({
       hits: 'Memory hits',
       misses: 'Helper queries (misses)',
       fallbacks: 'Fallbacks to built-in',
+      fallbackClasses: 'Fallback types',
       errors: 'Internal errors',
       opens: 'Opens with chosen app',
       openFallbacks: 'Open fallbacks',
@@ -239,6 +241,9 @@ window.__ModuleLoader__.load({
       const helperCache = helper.extensions != null
         ? t('helperCacheValue', { extensions: helper.extensions, icons: helper.icons ?? 0 })
         : t('helperNone')
+      const fallbackTypes = (data.fallbackClasses || [])
+        .map((item) => item.associationClass + ' ×' + item.count)
+        .join('、')
 
       const statusRows = [
         { label: t('openState'), value: t(data.active ? 'active' : 'inactive'), dot: data.active === true },
@@ -258,6 +263,7 @@ window.__ModuleLoader__.load({
         { label: t('hits'), value: String(counters.hits) },
         { label: t('misses'), value: String(counters.misses) },
         { label: t('fallbacks'), value: String(counters.fallbacks) },
+        { label: t('fallbackClasses'), value: fallbackTypes || t('none') },
         { label: t('errors'), value: String(counters.errors) },
         { label: t('opens'), value: String(counters.opens) },
         { label: t('openFallbacks'), value: String(counters.openFallbacks) },

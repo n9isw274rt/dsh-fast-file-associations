@@ -172,8 +172,10 @@ public static class FastAssociations {
           int result = handlers.Next(1, out handler, out fetched);
           if (result != 0 || fetched == 0) break;
           try {
-            string id, name;
-            handler.GetName(out id);
+            string id = null, name = null;
+            // One broken registration (for example an app-uninstall leftover) can make
+            // GetName return E_FAIL for the whole enum; skip that entry, keep the rest.
+            try { handler.GetName(out id); } catch (Exception) { continue; }
             string known;
             if (id != null && NameById.TryGetValue(id, out known)) name = known;
             else {
@@ -216,7 +218,8 @@ public static class FastAssociations {
           int result = handlers.Next(1, out handler, out fetched);
           if (result != 0 || fetched == 0) break;
           try {
-            string id; handler.GetName(out id);
+            string id = null;
+            try { handler.GetName(out id); } catch (Exception) { continue; }
             if (!String.Equals(id, application, StringComparison.OrdinalIgnoreCase)) continue;
             var iid = typeof(IShellItem).GUID;
             IShellItem item;

@@ -56,6 +56,14 @@ for (const app of apps) {
   if (app.icon !== null && !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(app.icon)) throw new Error('bad icon')
 }
 console.log('shape validation: ok')
+// Regression: these types have a handler whose GetName returns E_FAIL on some
+// Windows installs; the helper must skip that entry and still return an array.
+for (const ext of ['.html', '.zip', '.7z']) {
+  const result = await ask(`L ${ext}`)
+  const value = JSON.parse(result.line)
+  if (!Array.isArray(value)) throw new Error(`${ext} did not return an application list: ${result.line.slice(0, 160)}`)
+  console.log(`regression ${ext.padEnd(5)} apps=${value.length} (${result.ms.toFixed(1)} ms)`)
+}
 if (warm1.ms > 50) throw new Error('warm query is unexpectedly slow — is the extension cached?')
 if (errors.length) console.log('stderr:', errors.join('').slice(0, 400))
 child.stdin.end()

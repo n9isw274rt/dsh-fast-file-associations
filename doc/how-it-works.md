@@ -103,3 +103,9 @@ C# 侧有两级缓存：`ByExtension`（答案）与 `IconById` / `NameById`（�
 ## 9. 提示词压测的触发路径
 
 DSH 的交付文件区域（`dsh-client-ui-deliverables`）会把一个回合内通过 `present` 登记的文件显示为卡片；超过 4 个时只先显示前 4 个，其余折叠在「全部 N 个文件」按钮后。点击展开后，剩余卡片同时挂载。每张卡片承载 `deliverables.file.actions` 的 `FileRouteAction`；其 `useFileApplications(actionUrl, queryRoute, available)` 在首个子订阅时发起 GET 查询，宿主随后调用 `desktopFiles.applications`。官方 Windows 实现每次查询都会创建并执行一个 `associations.ps1`，因此展开 24 个文件卡片会在短时间内产生约 20 个新的 PowerShell 进程（前 4 个在回合结束卡片首次出现时已先触发）。`demo/PROMPT.md` 即利用这一界面行为，无需脚本即可在新会话中复现。
+
+点击「收起」时，折叠的 20 张卡片被卸载；再次展开时它们重新挂载并创建全新的订阅状态，于是每轮展开都会再发起约 20 个查询，而不是复用上一轮的查询结果。按 24 个文件、反复切换约 10 轮估算，总查询数约为 `4 + 20 × 10 = 204`；由于每个官方查询要启动 PowerShell 并编译 C#（约 4 秒），在进程尚未退出时反复切换会叠加到 200 个以上，这就是提示词要求反复展开/收起的原因。
+
+## 10. 处理异常的单个处理器
+
+Windows 的 `SHAssocEnumHandlers` 对某些扩展（本机实测 `.html`、`.zip`、`.7z`）会枚举到名称读取失败的处理器条目；继续读取该条目会抛出 `HRESULT E_FAIL`，导致整类查询失败。助手现在对每个处理器单独捕获 `GetName` 异常并跳过该条目，保留同一扩展名下的其它可用程序，不再让单个损坏的注册项拖垮整个类型；`Open` 遍历时也做同样保护。

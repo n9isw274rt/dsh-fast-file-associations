@@ -271,6 +271,10 @@ export function apply(ctx) {
   const latency = { lastMs: null, totalMs: 0, samples: 0, lastClass: null, lastAt: null }
   const openLatency = { lastMs: null, totalMs: 0, samples: 0 }
   let lastError = null
+  /** association class → { count, at, reason }: which types fell back, and why. */
+  const fallbackByClass = new Map()
+  /** association class → last helper failure reason, consumed by the fallback branch. */
+  const queryFailures = new Map()
 
   const helper = new Helper((error) => {
     lastError = String(error?.message ?? error)
@@ -306,6 +310,14 @@ export function apply(ctx) {
     latency.lastAt = Date.now()
   }
 
+  const recordFallback = (associationClass, reason) => {
+    const entry = fallbackByClass.get(associationClass) ?? { count: 0, at: 0, reason: null }
+    entry.count += 1
+    entry.at = Date.now()
+    if (typeof reason === 'string' && reason.length > 0) entry.reason = reason
+    fallbackByClass.set(associationClass, entry)
+  }
+
   /**
    * Ask the helper for one association class, sharing an in-flight request.
    * @returns the applications, or `undefined` when the helper could not answer.
@@ -314,13 +326,27 @@ export function apply(ctx) {
     const pending = inflight.get(associationClass)
     if (pending !== undefined) return pending
     const work = (async () => {
-      if (!(await helper.ensure())) return undefined
+      if (!(await helper.ensure())) {
+        queryFailures.set(associationClass, 'helper not ready')
+        return undefined
+      }
       const command = cached(associationClass) === undefined && answers.has(associationClass)
         ? `R ${associationClass}`
         : `L ${associationClass}`
       const line = await helper.request(command)
       const apps = parseApplications(line)
-      if (apps === undefined) return undefined
+      if (apps === undefined) {
+        let reason = 'helper returned an invalid answer'
+        if (typeof line === 'string' && line.length > 0) {
+          try {
+            const parsed = JSON.parse(line)
+            if (parsed !== null && typeof parsed === 'object' && typeof parsed.error === 'string') reason = parsed.error
+          } catch { /* keep the generic reason */ }
+        }
+        queryFailures.set(associationClass, reason)
+        return undefined
+      }
+      queryFailures.delete(associationClass)
       remember(associationClass, apps)
       return apps
     })()
@@ -371,6 +397,7 @@ export function apply(ctx) {
         const apps = await query(associationClass)
         if (apps === undefined) {
           counters.fallbacks += 1
+          recordFallback(associationClass, queryFailures.get(associationClass))
           return originalApplications.call(controller, request, signal)
         }
         counters.misses += 1
@@ -379,7 +406,9 @@ export function apply(ctx) {
       } catch (error) {
         counters.errors += 1
         counters.fallbacks += 1
-        lastError = String(error?.message ?? error)
+        const message = String(error?.message ?? error)
+        lastError = message
+        recordFallback(associationClass, message)
         return originalApplications.call(controller, request, signal)
       }
     }
@@ -510,6 +539,12 @@ export function apply(ctx) {
         openLastMs: openLatency.lastMs,
         openAvgMs: openLatency.samples > 0 ? openLatency.totalMs / openLatency.samples : null,
       },
+      fallbackClasses: [...fallbackByClass.entries()].map(([associationClass, entry]) => ({
+        associationClass,
+        count: entry.count,
+        at: entry.at,
+        reason: entry.reason,
+      })),
       lastError,
     }
   }

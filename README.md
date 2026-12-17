@@ -2,7 +2,7 @@
 
 适用于 DeepSeek Harness（以下简称 DSH）的 Windows 文件关联查询加速插件。安装并启用后，用户无需改变原有操作习惯：文件「打开方式」的应用程序列表改由常驻助手进程从内存直接返回，从而显著缩短菜单等待时间。
 
-- 当前版本：1.1.0
+- 当前版本：1.1.1
 - 支持系统：Windows 10 / 11
 - 兼容 DSH：0.2.2 及以上（当前 0.3.0-rc.3 已验证）
 
@@ -60,8 +60,8 @@ DSH 原生实现在每次需要显示「打开方式」列表时，都会执行�
 
 1. 打开任务管理器的「详细信息」页，准备观察 `powershell.exe` 进程数量。
 2. 新建 DSH 会话（标准模式），将 [demo/PROMPT.md](demo/PROMPT.md) 中的提示词完整粘贴并发送。
-3. 助手回复完成后，立即点击交付文件区域下方的 **「全部 24 个文件」** 按钮。
-4. 展开时，折叠的后 20 张文件卡片会同时挂载并各自触发一次 `desktopFiles.applications` 查询；加上回复出现时已先触发查询的前 4 张卡片，短时间内可观察到约 20–24 个 PowerShell 进程执行 `associations.ps1`。若展开较晚，前 4 个查询可能已经结束，峰值约为 20 个。
+3. 助手回复完成后，点击交付文件区域下方的 **「全部 24 个文件」** 按钮展开，随后点击 **「收起」**，再点击 **「全部 24 个文件」**，如此反复约 10 次（每次间隔约半秒）。
+4. 首次展开时，折叠的后 20 张文件卡片会同时挂载并各自触发一次 `desktopFiles.applications` 查询；收起会卸载这 20 张卡片，再次展开会重新挂载并发起约 20 个新查询。因此在进程尚未退出时反复切换，可观察到 **200 个以上** `powershell.exe` 进程执行 `associations.ps1`。达到演示效果或界面明显卡顿后停止点击，等待约 30 秒即可恢复；若只展开一次，峰值通常约为 20–24 个。
 5. 回复中的文件名均为可点击的文件引用；逐个点击打开侧边栏预览，可观察来回查看文件时的重复查询。
 
 本演示用于观察 DSH 官方实现的行为。若已启用「打开方式加速」插件，请先在插件管理中停用它并重启 DSH。完整说明见 [demo/README.md](demo/README.md)。
@@ -113,7 +113,7 @@ dsh-fast-file-associations is a Windows plugin for DeepSeek Harness (DSH). DSH n
 
 Supported versions: Windows 10/11 and DSH 0.2.2 or later (DSH 0.3.0-rc.3 verified). Installation: download or clone this repository, then open **Plugins → Add plugin → Local directory** in DSH, select this folder, and restart DSH. After activation, **Settings → Fast file associations** displays live helper, cache and query status.
 
-The `demo/PROMPT.md` file contains a prompt to paste directly into a new DSH session. The assistant creates 24 empty files with different extensions, registers them as deliverables through `present`, and references them inline. After the turn ends, clicking **All 24 files** expands the remaining cards; each card's native opening control invokes `desktopFiles.applications`, producing a burst of `associations.ps1` PowerShell processes on the official Windows implementation. Disable the plugin before running this comparison.
+The `demo/PROMPT.md` file contains a prompt to paste directly into a new DSH session. The assistant creates 24 empty files with different extensions, registers them as deliverables through `present`, and references them inline. After the turn ends, clicking **All 24 files** expands the remaining cards; each card's native opening control invokes `desktopFiles.applications`, producing a burst of `associations.ps1` PowerShell processes on the official Windows implementation. Repeatedly clicking **Collapse** and **All 24 files** remounts the 20 hidden cards each time and can accumulate over 200 PowerShell processes. Disable the plugin before running this comparison.
 
 ## 许可
 
